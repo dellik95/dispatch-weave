@@ -42,7 +42,7 @@ public class DispatchTests
         pipelines.AddBehavior<Echo, Result<string>>(new ValidationBehavior<Echo, Result<string>>([new Validator()]));
         var dispatcher = new Dispatcher(new Registration.RegistryRoutes(new(), pipelines, new()));
 
-        var result = await dispatcher.Send(new Echo(""));
+        var result = await dispatcher.Send(new Echo(""), TestContext.Current.CancellationToken);
         Assert.Equal("Required", Assert.Single(result.Errors).Metadata["ErrorCode"]);
     }
 
@@ -67,8 +67,9 @@ public class DispatchTests
             return new EchoHandler();
         });
         var dispatcher = new Dispatcher(new Registration.RegistryRoutes(handlers, new(), new()));
-        await dispatcher.Send(new Echo("first"));
-        await dispatcher.Send(new Echo("second"));
+        var ct = TestContext.Current.CancellationToken;
+        await dispatcher.Send(new Echo("first"), ct);
+        await dispatcher.Send(new Echo("second"), ct);
         Assert.Equal(2, count);
     }
 
@@ -76,7 +77,7 @@ public class DispatchTests
     public async Task Missing_handler_exposes_a_stable_error_code()
     {
         var dispatcher = new Dispatcher(new Registration.RegistryRoutes(new(), new(), new()));
-        var failure = await Assert.ThrowsAsync<HandlerResolutionException>(() => dispatcher.Send(new Echo("missing")));
+        var failure = await Assert.ThrowsAsync<HandlerResolutionException>(() => dispatcher.Send(new Echo("missing"), TestContext.Current.CancellationToken));
         Assert.Equal("Handler.NotFound", failure.Code);
     }
 
@@ -88,9 +89,10 @@ public class DispatchTests
         services.AddDispatchWeave(b => b.RegisterHandlers(typeof(Echo).Assembly).WithValidation());
         using var provider = services.BuildServiceProvider(validateScopes: true);
         using var scope = provider.CreateScope();
+        var ct = TestContext.Current.CancellationToken;
         var dispatcher = scope.ServiceProvider.GetRequiredService<IDispatcher>();
-        Assert.Equal("hello", (await dispatcher.Send(new Echo("hello"))).Value);
-        var failure = Assert.Single((await dispatcher.Send(new Echo(""))).Errors);
+        Assert.Equal("hello", (await dispatcher.Send(new Echo("hello"), ct)).Value);
+        var failure = Assert.Single((await dispatcher.Send(new Echo(""), ct)).Errors);
         Assert.Equal("Text", failure.Metadata["PropertyName"]);
         Assert.Equal("Required", failure.Metadata["ErrorCode"]);
     }
@@ -105,7 +107,7 @@ public class DispatchTests
         using var provider = services.BuildServiceProvider(validateScopes: true);
         using var scope = provider.CreateScope();
         INotification notification = new Changed();
-        await scope.ServiceProvider.GetRequiredService<IDispatcher>().Publish(notification);
+        await scope.ServiceProvider.GetRequiredService<IDispatcher>().Publish(notification, TestContext.Current.CancellationToken);
         Assert.Equal(["changed"], scope.ServiceProvider.GetRequiredService<List<string>>());
     }
 }

@@ -49,24 +49,26 @@ public class DiContainersTests
         var sender = scope.Resolve<ISender>();
         var publisher = scope.Resolve<IPublisher>();
 
+        var ct = TestContext.Current.CancellationToken;
+
         // 1. Valid request
-        var ok = await sender.Send(new GreetQuery("Autofac"));
+        var ok = await sender.Send(new GreetQuery("Autofac"), ct);
         Assert.True(ok.IsSuccess);
         Assert.Equal("Hello, Autofac!", ok.Value);
 
         // 2. Invalid request short-circuited by ValidationBehavior
-        var invalid = await sender.Send(new GreetQuery(""));
+        var invalid = await sender.Send(new GreetQuery(""), ct);
         Assert.True(invalid.IsFailed);
         Assert.Equal("Name.Required", Assert.Single(invalid.Errors).Metadata["ErrorCode"]);
 
         // 3. Streaming request
         var streamItems = new List<int>();
-        await foreach (var item in dispatcher.CreateStream(new FeaturesAndBehaviorsTests.CountStream(3)))
+        await foreach (var item in dispatcher.CreateStream(new FeaturesAndBehaviorsTests.CountStream(3), ct))
             streamItems.Add(item);
         Assert.Equal([1, 2, 3], streamItems);
 
         // 4. Polymorphic notifications
-        await publisher.Publish(new FeaturesAndBehaviorsTests.UserRegisteredEvent("AutofacUser"));
+        await publisher.Publish(new FeaturesAndBehaviorsTests.UserRegisteredEvent("AutofacUser"), ct);
         Assert.Equal(
             ["concrete:AutofacUser", "base:AutofacUser", "iface:AutofacUser"],
             log);
@@ -92,24 +94,26 @@ public class DiContainersTests
         var sender = container.GetInstance<ISender>();
         var publisher = container.GetInstance<IPublisher>();
 
+        var ct = TestContext.Current.CancellationToken;
+
         // 1. Valid request
-        var ok = await sender.Send(new GreetQuery("SimpleInjector"));
+        var ok = await sender.Send(new GreetQuery("SimpleInjector"), ct);
         Assert.True(ok.IsSuccess);
         Assert.Equal("Hello, SimpleInjector!", ok.Value);
 
         // 2. Invalid request short-circuited by ValidationBehavior
-        var invalid = await sender.Send(new GreetQuery(""));
+        var invalid = await sender.Send(new GreetQuery(""), ct);
         Assert.True(invalid.IsFailed);
         Assert.Equal("Name.Required", Assert.Single(invalid.Errors).Metadata["ErrorCode"]);
 
         // 3. Streaming request
         var streamItems = new List<int>();
-        await foreach (var item in dispatcher.CreateStream(new FeaturesAndBehaviorsTests.CountStream(3)))
+        await foreach (var item in dispatcher.CreateStream(new FeaturesAndBehaviorsTests.CountStream(3), ct))
             streamItems.Add(item);
         Assert.Equal([1, 2, 3], streamItems);
 
         // 4. Polymorphic notifications
-        await publisher.Publish(new FeaturesAndBehaviorsTests.UserRegisteredEvent("SIUser"));
+        await publisher.Publish(new FeaturesAndBehaviorsTests.UserRegisteredEvent("SIUser"), ct);
         Assert.Equal(
             ["concrete:SIUser", "base:SIUser", "iface:SIUser"],
             log);
@@ -127,7 +131,7 @@ public class DiContainersTests
         });
 
         var dispatcher = new Dispatcher(routes);
-        var result = await dispatcher.Send(new GreetQuery("CustomFactory"));
+        var result = await dispatcher.Send(new GreetQuery("CustomFactory"), TestContext.Current.CancellationToken);
         Assert.Equal("Hello, CustomFactory!", result.Value);
     }
 
@@ -147,24 +151,26 @@ public class DiContainersTests
             .WithRetry(defaultMaxRetries: 1)
             .Build();
 
+        var ct = TestContext.Current.CancellationToken;
+
         // 1. Valid request
-        var ok = await dispatcher.Send(new GreetQuery("Standalone"));
+        var ok = await dispatcher.Send(new GreetQuery("Standalone"), ct);
         Assert.True(ok.IsSuccess);
         Assert.Equal("Hello, Standalone!", ok.Value);
 
         // 2. Invalid request short-circuited by ValidationBehavior
-        var invalid = await dispatcher.Send(new GreetQuery(""));
+        var invalid = await dispatcher.Send(new GreetQuery(""), ct);
         Assert.True(invalid.IsFailed);
         Assert.Equal("Name.Required", Assert.Single(invalid.Errors).Metadata["ErrorCode"]);
 
         // 3. Streaming request
         var streamItems = new List<int>();
-        await foreach (var item in dispatcher.CreateStream(new FeaturesAndBehaviorsTests.CountStream(3)))
+        await foreach (var item in dispatcher.CreateStream(new FeaturesAndBehaviorsTests.CountStream(3), ct))
             streamItems.Add(item);
         Assert.Equal([1, 2, 3], streamItems);
 
         // 4. Polymorphic notifications
-        await dispatcher.Publish(new FeaturesAndBehaviorsTests.UserRegisteredEvent("NoDiUser"));
+        await dispatcher.Publish(new FeaturesAndBehaviorsTests.UserRegisteredEvent("NoDiUser"), ct);
         Assert.Equal(
             ["concrete:NoDiUser", "base:NoDiUser", "iface:NoDiUser"],
             log);

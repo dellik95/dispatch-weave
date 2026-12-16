@@ -255,7 +255,7 @@ public class FeaturesAndBehaviorsTests
         pipelines.AddBehavior(new OrderedBehavior("middle", 5, trace));
 
         var dispatcher = new Dispatcher(new RegistryRoutes(handlers, pipelines, new NotificationRegistry()));
-        var result = await dispatcher.Send(new PingCommand(trace));
+        var result = await dispatcher.Send(new PingCommand(trace), TestContext.Current.CancellationToken);
 
         Assert.Equal(Unit.Value, result);
         Assert.Equal(
@@ -277,7 +277,7 @@ public class FeaturesAndBehaviorsTests
 
         var dispatcher = new Dispatcher(new RegistryRoutes(handlers, pipelines, new NotificationRegistry()));
         var items = new List<int>();
-        await foreach (var item in dispatcher.CreateStream(new CountStream(3)))
+        await foreach (var item in dispatcher.CreateStream(new CountStream(3), TestContext.Current.CancellationToken))
         {
             items.Add(item);
         }
@@ -300,12 +300,13 @@ public class FeaturesAndBehaviorsTests
         using var scope = provider.CreateScope();
         var sender = scope.ServiceProvider.GetRequiredService<ISender>();
 
-        var ok = await sender.Send(new ProcessedRequest("hello"));
+        var ct = TestContext.Current.CancellationToken;
+        var ok = await sender.Send(new ProcessedRequest("hello"), ct);
         Assert.Equal("HELLO", ok);
         Assert.Equal(["pre:hello", "post:HELLO"], steps);
 
         steps.Clear();
-        var fallback = await sender.Send(new ProcessedRequest("bad", ThrowError: true));
+        var fallback = await sender.Send(new ProcessedRequest("bad", ThrowError: true), ct);
         Assert.Equal("FALLBACK", fallback);
         Assert.Equal(["pre:bad", "action:ArgumentException", "handled:ArgumentException"], steps);
     }
@@ -325,23 +326,25 @@ public class FeaturesAndBehaviorsTests
 
         var dispatcher = new Dispatcher(new RegistryRoutes(handlers, pipelines, new NotificationRegistry()));
 
+        var ct = TestContext.Current.CancellationToken;
+
         // Failed result should not be cached
         queryHandler.ShouldFail = true;
-        var failed1 = await dispatcher.Send(new CachedQuery("k1", TimeSpan.FromMinutes(1)));
+        var failed1 = await dispatcher.Send(new CachedQuery("k1", TimeSpan.FromMinutes(1)), ct);
         Assert.True(failed1.IsFailed);
         Assert.Equal(1, queryHandler.ExecutionCount);
 
         // Next call succeeds and is cached
         queryHandler.ShouldFail = false;
-        var ok1 = await dispatcher.Send(new CachedQuery("k1", TimeSpan.FromMinutes(1)));
-        var ok2 = await dispatcher.Send(new CachedQuery("k1", TimeSpan.FromMinutes(1)));
+        var ok1 = await dispatcher.Send(new CachedQuery("k1", TimeSpan.FromMinutes(1)), ct);
+        var ok2 = await dispatcher.Send(new CachedQuery("k1", TimeSpan.FromMinutes(1)), ct);
         Assert.Equal(2, ok1.Value);
         Assert.Equal(2, ok2.Value);
         Assert.Equal(2, queryHandler.ExecutionCount);
 
         // Advance clock past TTL -> cache entry expires
         fakeClock.Advance(TimeSpan.FromMinutes(2));
-        var ok3 = await dispatcher.Send(new CachedQuery("k1", TimeSpan.FromMinutes(1)));
+        var ok3 = await dispatcher.Send(new CachedQuery("k1", TimeSpan.FromMinutes(1)), ct);
         Assert.Equal(3, ok3.Value);
         Assert.Equal(3, queryHandler.ExecutionCount);
     }
@@ -357,11 +360,12 @@ public class FeaturesAndBehaviorsTests
 
         var dispatcher = new Dispatcher(new RegistryRoutes(handlers, pipelines, new NotificationRegistry()));
 
-        var fast = await dispatcher.Send(new SlowRequest(TimeSpan.FromMilliseconds(5), TimeSpan.FromSeconds(2)));
+        var ct = TestContext.Current.CancellationToken;
+        var fast = await dispatcher.Send(new SlowRequest(TimeSpan.FromMilliseconds(5), TimeSpan.FromSeconds(2)), ct);
         Assert.Equal("completed", fast);
 
         await Assert.ThrowsAsync<TimeoutException>(() =>
-            dispatcher.Send(new SlowRequest(TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(30))));
+            dispatcher.Send(new SlowRequest(TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(30)), ct));
     }
 
     [Fact]
@@ -376,7 +380,7 @@ public class FeaturesAndBehaviorsTests
 
         var dispatcher = new Dispatcher(new RegistryRoutes(handlers, pipelines, new NotificationRegistry()));
 
-        var response = await dispatcher.Send(new FlakyRequest(FailTimes: 2, MaxRetries: 3));
+        var response = await dispatcher.Send(new FlakyRequest(FailTimes: 2, MaxRetries: 3), TestContext.Current.CancellationToken);
         Assert.Equal("Success on attempt 3", response);
         Assert.Equal(3, flakyHandler.Attempts);
     }
@@ -393,13 +397,14 @@ public class FeaturesAndBehaviorsTests
 
         var dispatcher = new Dispatcher(new RegistryRoutes(new HandlerRegistry(), new PipelineRegistry(), notifications));
 
-        await dispatcher.Publish((object)new UserRegisteredEvent("Alice"));
+        var ct = TestContext.Current.CancellationToken;
+        await dispatcher.Publish((object)new UserRegisteredEvent("Alice"), ct);
         Assert.Equal(
             ["concrete:Alice", "base:Alice", "iface:Alice", "root:UserRegisteredEvent"],
             log);
 
         log.Clear();
-        await dispatcher.Publish(new StructNotification("S1"));
+        await dispatcher.Publish(new StructNotification("S1"), ct);
         Assert.Equal(["root:StructNotification"], log);
     }
 
@@ -427,8 +432,9 @@ public class FeaturesAndBehaviorsTests
         var continueDispatcher = new Dispatcher(
             new RegistryRoutes(new HandlerRegistry(), new PipelineRegistry(), notifications, continueOptions));
 
+        var ct = TestContext.Current.CancellationToken;
         var agg = await Assert.ThrowsAsync<AggregateException>(() =>
-            continueDispatcher.Publish(new UserRegisteredEvent("Bob")));
+            continueDispatcher.Publish(new UserRegisteredEvent("Bob"), ct));
         Assert.Equal(2, agg.InnerExceptions.Count);
         Assert.Equal(["h1", "h2"], called);
 
@@ -441,7 +447,7 @@ public class FeaturesAndBehaviorsTests
             new RegistryRoutes(new HandlerRegistry(), new PipelineRegistry(), notifications, parallelOptions));
 
         var parallelAgg = await Assert.ThrowsAsync<AggregateException>(() =>
-            parallelDispatcher.Publish(new UserRegisteredEvent("Bob")));
+            parallelDispatcher.Publish(new UserRegisteredEvent("Bob"), ct));
         Assert.Equal(2, parallelAgg.InnerExceptions.Count);
 
         // 3. FireAndForget captures background exceptions via callback
@@ -454,8 +460,8 @@ public class FeaturesAndBehaviorsTests
         var ffDispatcher = new Dispatcher(
             new RegistryRoutes(new HandlerRegistry(), new PipelineRegistry(), notifications, fireAndForgetOptions));
 
-        await ffDispatcher.Publish(new UserRegisteredEvent("Async"));
-        var caught = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await ffDispatcher.Publish(new UserRegisteredEvent("Async"), ct);
+        var caught = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
         Assert.IsType<InvalidOperationException>(caught);
     }
 
@@ -483,9 +489,10 @@ public class FeaturesAndBehaviorsTests
         using var scope = provider.CreateScope();
         var dispatcher = scope.ServiceProvider.GetRequiredService<IDispatcher>();
 
-        await dispatcher.Send(new PingCommand([]));
+        var ct = TestContext.Current.CancellationToken;
+        await dispatcher.Send(new PingCommand([]), ct);
         var items = new List<int>();
-        await foreach (var i in dispatcher.CreateStream(new CountStream(2)))
+        await foreach (var i in dispatcher.CreateStream(new CountStream(2), ct))
             items.Add(i);
 
         Assert.Equal([1, 2], items);
@@ -524,8 +531,9 @@ public class FeaturesAndBehaviorsTests
         using var scope = provider.CreateScope();
         var sender = scope.ServiceProvider.GetRequiredService<ISender>();
 
-        Assert.Equal("OK", await sender.Send(new ProcessedRequest("ok")));
-        await Assert.ThrowsAsync<ValidationException>(() => sender.Send(new ProcessedRequest("")));
+        var ct = TestContext.Current.CancellationToken;
+        Assert.Equal("OK", await sender.Send(new ProcessedRequest("ok"), ct));
+        await Assert.ThrowsAsync<ValidationException>(() => sender.Send(new ProcessedRequest(""), ct));
     }
 
     [Fact]
@@ -542,7 +550,7 @@ public class FeaturesAndBehaviorsTests
         using var scope = provider.CreateScope();
         var sender = scope.ServiceProvider.GetRequiredService<ISender>();
 
-        var res = await sender.Send(new DiContainersTests.GreetQuery("World"));
+        var res = await sender.Send(new DiContainersTests.GreetQuery("World"), TestContext.Current.CancellationToken);
         Assert.Equal("Hello, World!", res.Value);
         Assert.Equal(["base-query-behavior"], log);
     }
@@ -554,20 +562,21 @@ public class FeaturesAndBehaviorsTests
         handlers.Register<ProcessedRequest, string>(() => null!);
         var dispatcher = new Dispatcher(new RegistryRoutes(handlers, new PipelineRegistry(), new NotificationRegistry()));
 
+        var ct = TestContext.Current.CancellationToken;
         var nullEx = await Assert.ThrowsAsync<HandlerResolutionException>(() =>
-            dispatcher.Send(new ProcessedRequest("x")));
+            dispatcher.Send(new ProcessedRequest("x"), ct));
         Assert.Equal("Handler.Null", nullEx.Code);
 
         var streamMissingEx = await Assert.ThrowsAsync<HandlerResolutionException>(async () =>
         {
-            await foreach (var _ in dispatcher.CreateStream(new CountStream(1)))
+            await foreach (var _ in dispatcher.CreateStream(new CountStream(1), ct))
             {
             }
         });
         Assert.Equal("Handler.NotFound", streamMissingEx.Code);
 
         var invalidNotifEx = await Assert.ThrowsAsync<HandlerResolutionException>(() =>
-            dispatcher.Publish((object)"not-a-notification"));
+            dispatcher.Publish((object)"not-a-notification", ct));
         Assert.Equal("Notification.InvalidType", invalidNotifEx.Code);
     }
 
