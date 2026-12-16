@@ -15,7 +15,7 @@
     <PackageTags>mediator;cqrs;dispatch;pipeline;notifications;streaming;dependency-injection;dotnet</PackageTags>
     <Description>Production-grade CQRS request/stream dispatch, ordered extensible pipelines, resilience behaviors, and polymorphic notification publishing for .NET 11.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" />
